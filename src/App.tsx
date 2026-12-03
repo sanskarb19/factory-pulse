@@ -51,7 +51,15 @@ export function App() {
   const [liveSimulation, setLiveSimulation] = useState(false)
   const [voiceAlerts, setVoiceAlerts] = useState(false)
 
-  const { data, loading, realtimeStatus, busyAction, actions } = useFactoryData({
+  const {
+    data,
+    loading,
+    realtimeStatus,
+    busyAction,
+    lastError,
+    clearError,
+    actions,
+  } = useFactoryData({
     liveSimulation,
     voiceAlerts,
   })
@@ -178,6 +186,20 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 sm:px-6">
+        {lastError && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-red-500/50 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-700 dark:text-red-300">
+            <span>Action error: {lastError}</span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              onClick={clearError}
+            >
+              Dismiss
+            </Button>
+          </div>
+        )}
+
         {/* Always-Visible 6 Management Questions Telemetry Strip */}
         <SixQuestionsStrip data={data} onJumpTab={setActiveTab} />
 
@@ -237,6 +259,8 @@ export function App() {
                     onReportFault={actions.reportMachineFault}
                     onTriggerSafety={actions.triggerSafetyIncident}
                     onAssignManual={actions.assignWorkerManual}
+                    onAdvanceMaintenance={actions.advanceMaintenance}
+                    onClearSafety={actions.clearSafetyIncident}
                     onSimulationTick={actions.simulationTick}
                   />
                 </div>

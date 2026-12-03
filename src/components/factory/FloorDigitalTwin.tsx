@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import {
   AlertTriangle,
+  CheckCircle2,
   Cpu,
   Flame,
   Gauge,
@@ -57,6 +58,12 @@ interface FloorDigitalTwinProps {
     machine_id: number
     reason?: string
   }) => Promise<{ ok: boolean; error?: string }>
+  onAdvanceMaintenance: (params: {
+    task_id: number
+    next_status: string
+    resolution_notes?: string
+  }) => Promise<unknown>
+  onClearSafety: (incidentId: number) => Promise<unknown>
   onSimulationTick: () => Promise<unknown>
 }
 
@@ -66,6 +73,8 @@ export function FloorDigitalTwin({
   onReportFault,
   onTriggerSafety,
   onAssignManual,
+  onAdvanceMaintenance,
+  onClearSafety,
   onSimulationTick,
 }: FloorDigitalTwinProps) {
   const [selectedMachine, setSelectedMachine] = useState<Machine | null>(null)
@@ -104,9 +113,50 @@ export function FloorDigitalTwin({
     }))
   }, [data.departments, data.machines])
 
-  const eligibleEmployees = data.employees.filter(
-    (e) => e.status === "ON_FLOOR" && e.safety_clearance_ok
-  )
+  const machineByEmployee = useMemo(() => {
+    const map = new Map<number, { machineId: number; machineCode: string }>()
+    for (const wa of data.assignments) {
+      if (wa.status !== "ACTIVE") continue
+      const m = data.machines.find((x) => x.id === wa.machine_id)
+      if (m) {
+        map.set(wa.employee_id, { machineId: m.id, machineCode: m.machine_code })
+      }
+    }
+    return map
+  }, [data.assignments, data.machines])
+
+  const empSkillMap = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const es of data.employeeSkills) {
+      map.set(`${es.employee_id}:${es.skill_id}`, es.proficiency)
+    }
+    return map
+  }, [data.employeeSkills])
+
+  const qualifiedOperators = useMemo(() => {
+    if (!liveMachine) return []
+    const reqs = data.machineRequiredSkills.filter(
+      (r) => r.machine_id === liveMachine.id
+    )
+    return data.employees
+      .filter((emp) => {
+        if (emp.status !== "ON_FLOOR" || !emp.safety_clearance_ok) return false
+        const current = machineByEmployee.get(emp.id)
+        if (current?.machineId === liveMachine.id) return false
+        return reqs.every(
+          (r) => (empSkillMap.get(`${emp.id}:${r.skill_id}`) ?? 0) >= r.min_proficiency
+        )
+      })
+      .map((emp) => ({
+        emp,
+        currentMachineCode: machineByEmployee.get(emp.id)?.machineCode ?? null,
+      }))
+      .sort((a, b) => {
+        if (!a.currentMachineCode && b.currentMachineCode) return -1
+        if (a.currentMachineCode && !b.currentMachineCode) return 1
+        return a.emp.emp_code.localeCompare(b.emp.emp_code)
+      })
+  }, [liveMachine, data.employees, data.machineRequiredSkills, empSkillMap, machineByEmployee])
 
   return (
     <div className="flex flex-col gap-3">
@@ -209,6 +259,7 @@ export function FloorDigitalTwin({
                     type="button"
                     onClick={() => {
                       setModalError(null)
+                      setAssignEmpId("")
                       setSelectedMachine(m)
                     }}
                     className={`flex flex-col gap-2 rounded-lg border p-3 text-left transition-all ${meta.borderClass}`}
@@ -396,47 +447,165 @@ export function FloorDigitalTwin({
                 </div>
               </div>
 
+              {/* Active Fault / Maintenance / LOTO Recovery */}
+              {(() => {
+                const openMaint = data.maintenanceTasks.filter(
+                  (t) =>
+                    t.machine_id === liveMachine.id && t.status !== "COMPLETED"
+                )
+                const openLoto = data.safetyIncidents.filter(
+                  (s) =>
+                    s.machine_id === liveMachine.id && s.status !== "CLEARED"
+                )
+                if (openMaint.length === 0 && openLoto.length === 0) return null
+
+                return (
+                  <div className="space-y-2 rounded-lg border border-sky-500/40 bg-sky-500/[0.04] p-3">
+                    <Label className="flex items-center gap-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                      <CheckCircle2 className="size-3.5" />
+                      Active Recovery (Repair &amp; LOTO Release)
+                    </Label>
+                    {openLoto.map((inc) => (
+                      <div
+                        key={inc.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-red-500/40 bg-red-500/[0.06] px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-red-700 dark:text-red-300">
+                            LOTO · {inc.hazard_type}
+                          </span>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {inc.description}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 border-emerald-500/40 text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                          disabled={busyAction !== null}
+                          onClick={() => void onClearSafety(inc.id)}
+                        >
+                          Verify &amp; Release LOTO
+                        </Button>
+                      </div>
+                    ))}
+                    {openMaint.map((task) => (
+                      <div
+                        key={task.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border bg-background/80 px-2.5 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <span className="font-medium">{task.title}</span>
+                          <p className="text-[11px] text-muted-foreground">
+                            Status: {task.status.replaceAll("_", " ")}
+                          </p>
+                        </div>
+                        <div className="flex gap-1.5">
+                          {task.status === "SCHEDULED" && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="h-7 text-[11px]"
+                              disabled={busyAction !== null}
+                              onClick={() =>
+                                void onAdvanceMaintenance({
+                                  task_id: task.id,
+                                  next_status: "IN_PROGRESS",
+                                })
+                              }
+                            >
+                              Start Repair
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 border-emerald-500/40 text-[11px] text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              void onAdvanceMaintenance({
+                                task_id: task.id,
+                                next_status: "COMPLETED",
+                                resolution_notes:
+                                  "Repaired & verified operational",
+                              })
+                            }
+                          >
+                            Mark Operational
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              })()}
+
               {/* Manual Worker Allocation */}
               <div className="space-y-2 rounded-lg border p-3">
-                <Label className="flex items-center gap-1.5 text-xs font-medium">
-                  <UserCheck className="size-3.5 text-primary" />
-                  Assign / Reassign Operator (LOTO-Guarded)
-                </Label>
-                <div className="flex gap-2">
-                  <Select
-                    value={assignEmpId}
-                    onValueChange={(v) => setAssignEmpId(v ?? "")}
-                  >
-                    <SelectTrigger className="w-full text-xs">
-                      <SelectValue placeholder="Choose on-floor operator..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {eligibleEmployees.map((emp) => (
-                        <SelectItem key={emp.id} value={String(emp.id)}>
-                          {emp.emp_code} · {emp.full_name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    size="sm"
-                    disabled={!assignEmpId || busyAction !== null}
-                    onClick={async () => {
-                      setModalError(null)
-                      const res = await onAssignManual({
-                        employee_id: Number(assignEmpId),
-                        machine_id: liveMachine.id,
-                      })
-                      if (!res.ok) {
-                        setModalError(res.error ?? "Assignment blocked")
-                      } else {
-                        setSelectedMachine(null)
-                      }
-                    }}
-                  >
-                    Assign
-                  </Button>
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="flex items-center gap-1.5 text-xs font-medium">
+                    <UserCheck className="size-3.5 text-primary" />
+                    Assign / Reassign Operator (Skill &amp; LOTO Guarded)
+                  </Label>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {qualifiedOperators.length} qualified
+                  </span>
                 </div>
+                {qualifiedOperators.length === 0 ? (
+                  <p className="rounded border border-dashed px-2.5 py-2 text-xs text-muted-foreground">
+                    No other on-floor operators meet all required skill &amp; safety levels for{" "}
+                    <span className="font-mono font-medium">{liveMachine.machine_code}</span>.
+                  </p>
+                ) : (
+                  <div className="flex gap-2">
+                    <Select
+                      value={assignEmpId}
+                      onValueChange={(v) => setAssignEmpId(v ?? "")}
+                    >
+                      <SelectTrigger className="w-full text-xs">
+                        <SelectValue placeholder="Choose qualified operator..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {qualifiedOperators.map(({ emp, currentMachineCode }) => (
+                          <SelectItem key={emp.id} value={String(emp.id)}>
+                            <span className="flex w-full items-center justify-between gap-4">
+                              <span>
+                                {emp.emp_code} · {emp.full_name}
+                              </span>
+                              <span
+                                className={`font-mono text-[11px] ${
+                                  currentMachineCode
+                                    ? "text-muted-foreground"
+                                    : "font-medium text-emerald-600 dark:text-emerald-400"
+                                }`}
+                              >
+                                {currentMachineCode ? `on ${currentMachineCode}` : "Float"}
+                              </span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      size="sm"
+                      disabled={!assignEmpId || busyAction !== null}
+                      onClick={async () => {
+                        setModalError(null)
+                        const res = await onAssignManual({
+                          employee_id: Number(assignEmpId),
+                          machine_id: liveMachine.id,
+                        })
+                        if (!res.ok) {
+                          setModalError(res.error ?? "Assignment blocked")
+                        } else {
+                          setSelectedMachine(null)
+                        }
+                      }}
+                    >
+                      Assign
+                    </Button>
+                  </div>
+                )}
                 {modalError && (
                   <p className="text-xs font-medium text-red-600 dark:text-red-400">
                     {modalError}

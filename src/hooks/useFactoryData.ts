@@ -66,6 +66,7 @@ export function useFactoryData(options: {
     "CONNECTING" | "LIVE" | "RECONNECTING"
   >("CONNECTING")
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [lastError, setLastError] = useState<string | null>(null)
 
   const seenCriticalAlertIds = useRef<Set<number>>(new Set())
   const initializedAlerts = useRef(false)
@@ -120,27 +121,27 @@ export function useFactoryData(options: {
       supabase
         .from("maintenance_tasks")
         .select("*")
-        .order("scheduled_for", { ascending: true })
+        .order("id", { ascending: false })
         .limit(50),
       supabase
         .from("safety_incidents")
         .select("*")
-        .order("reported_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(40),
       supabase
         .from("reallocation_recommendations")
         .select("*")
-        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(30),
       supabase
         .from("alerts")
         .select("*")
-        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(40),
       supabase
         .from("audit_logs")
         .select("*")
-        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(40),
     ])
 
@@ -239,16 +240,25 @@ export function useFactoryData(options: {
       label?: string
     ): Promise<T & { ok: boolean; error?: string }> => {
       if (label) setBusyAction(label)
+      setLastError(null)
       try {
         const { data: rpcData, error } = await supabase.rpc(fnName, args)
         if (error) {
+          setLastError(error.message)
           return { ok: false, error: error.message } as T & {
             ok: boolean
             error?: string
           }
         }
+        const parsed = (rpcData ?? { ok: true }) as T & {
+          ok: boolean
+          error?: string
+        }
+        if (parsed.ok === false && parsed.error) {
+          setLastError(parsed.error)
+        }
         await fetchAll()
-        return (rpcData ?? { ok: true }) as T & { ok: boolean; error?: string }
+        return parsed
       } finally {
         if (label) setBusyAction(null)
       }
@@ -407,5 +417,13 @@ export function useFactoryData(options: {
     refresh: fetchAll,
   }
 
-  return { data, loading, realtimeStatus, busyAction, actions }
+  return {
+    data,
+    loading,
+    realtimeStatus,
+    busyAction,
+    lastError,
+    clearError: () => setLastError(null),
+    actions,
+  }
 }
