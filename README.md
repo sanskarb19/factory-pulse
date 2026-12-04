@@ -11,16 +11,16 @@
 [![shadcn/ui](https://img.shields.io/badge/UI-shadcn%2Fui-000000?style=flat-square)](https://ui.shadcn.com/)
 
 <p align="center">
-  <a href="https://factory-pulse-eight.vercel.app/
-<img width="449" height="53" alt="image" src="https://github.com/user-attachments/assets/a04b5d69-6ff9-4e34-bd3a-b73f3d16f15f" />
-">
-    <img src="https://img.shields.io/badge/🚀_LIVE_DEMO-Visit_FactoryPulse-16a34a?style=for-the-badge" />
+  <a href="https://factory-pulse-eight.vercel.app/" target="_blank">
+    <img width="449" height="53" alt="Live FactoryPulse Demo"
+      src="https://github.com/user-attachments/assets/a04b5d69-6ff9-4e34-bd3a-b73f3d16f15f" />
   </a>
-  &nbsp;
-  <a href="[https://YOUR-VIDEO-LINK](https://youtu.be/3tulFmL9OPE
-)<img width="426" height="62" alt="image" src="https://github.com/user-attachments/assets/61649518-71b2-49cf-be19-a04f7ecd00d9" />
-">
-    <img src="https://img.shields.io/badge/▶_PROTOTYPE_VIDEO-Watch_Demo-dc2626?style=for-the-badge" />
+
+  &nbsp;&nbsp;
+
+  <a href="https://youtu.be/3tulFmL9OPE" target="_blank">
+    <img width="426" height="62" alt="Watch FactoryPulse Prototype"
+      src="https://github.com/user-attachments/assets/61649518-71b2-49cf-be19-a04f7ecd00d9" />
   </a>
 </p>
 
